@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Attendance Calendar Analyzer</title>
+    <style>
+      :root {
+        --green-dark: #166534;
+        --green-light: #dcfce7;
+        --red-dark: #7f1d1d;
+        --red-light: #fee2e2;
+        --yellow-dark: #92400e;
+        --yellow-light: #fef3c7;
+        --blue-dark: #1e3a8a;
+      }
+      body {
+        font-family: Segoe UI, Arial, sans-serif;
+        background: linear-gradient(135deg, #e0f2fe, #f8fafc);
+        margin: 0;
+        padding: 20px;
+      }
+      h1 {
+        text-align: center;
+        color: #0f172a;
+      }
+
+      .controls {
+        display: flex;
+        gap: 12px;
+        justify-content: center;
+        margin-bottom: 20px;
+        flex-wrap: wrap;
+      }
+      input,
+      select,
+      button {
+        padding: 8px 12px;
+        border-radius: 8px;
+        border: 1px solid #cbd5f5;
+        font-size: 14px;
+      }
+      button {
+        background: var(--blue-dark);
+        color: #fff;
+        cursor: pointer;
+      }
+
+      .summary {
+        background: #fff;
+        border-radius: 14px;
+        padding: 14px;
+        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08);
+        margin-bottom: 25px;
+        overflow-x: auto;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      th,
+      td {
+        padding: 10px;
+        border-bottom: 1px solid #e5e7eb;
+        text-align: center;
+      }
+      th {
+        background: #eff6ff;
+        color: #1e3a8a;
+      }
+
+      .calendar {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+        gap: 14px;
+      }
+
+      .day {
+        border-radius: 16px;
+        padding: 12px;
+        cursor: pointer;
+        position: relative;
+      }
+
+      .present {
+        background: var(--green-light);
+        color: var(--green-dark);
+      }
+      .absent {
+        background: var(--red-light);
+        color: var(--red-dark);
+      }
+      .warning {
+        background: var(--yellow-light);
+        color: var(--yellow-dark);
+      }
+
+      .dow {
+        position: absolute;
+        right: 33%;
+        font-size: 42px;
+        font-weight: 800;
+        opacity: 0.08;
+      }
+
+      .date {
+        font-weight: 700;
+        margin-bottom: 6px;
+      }
+
+      .row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+        margin-top: 6px;
+      }
+      .cell {
+        border: 1px solid currentColor;
+        border-radius: 8px;
+        padding: 4px 6px;
+        font-size: 12px;
+      }
+      .lbl {
+        font-weight: 700;
+      }
+      .ot {
+        margin-top: 8px;
+        font-size: 13px;
+        font-weight: 700;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Attendance Calendar</h1>
+
+    <div class="controls">
+      <input type="file" id="fileInput" />
+      <select id="empFilter" onchange="render()"></select>
+      <button onclick="analyze()">Analyze</button>
+    </div>
+
+    <div id="summary" class="summary"></div>
+    <div id="calendar" class="calendar"></div>
+
+    <script>
+      const OFFICE_IN = 8 * 60;
+      function getOfficeIn(empId) {
+        return empId === "000000005" ? 8 * 60 + 30 : 8 * 60;
+      }
+      const OFFICE_OUT = 18 * 60;
+      let empData = {};
+
+      function analyze() {
+        const f = document.getElementById("fileInput").files[0];
+        if (!f) return alert("Upload file");
+        const r = new FileReader();
+        r.onload = (e) => process(e.target.result);
+        r.readAsText(f);
+      }
+
+      function process(raw) {
+        empData = {};
+        raw
+          .trim()
+          .split(/\n+/)
+          .forEach((l) => {
+            const p = l.trim().split(/\s+/);
+            if (p.length < 8) return;
+
+            const empId = p[2];
+            const name = (p[3] + (isNaN(p[4]) ? " " + p[4] : "")).toUpperCase();
+            const date = p[p.length - 2]; // YYYY/MM/DD
+            const time = p[p.length - 1]; // HH:MM:SS
+
+            if (!empData[empId]) empData[empId] = { name, logs: {} };
+            if (!empData[empId].logs[date]) empData[empId].logs[date] = [];
+            empData[empId].logs[date].push(time.substring(0, 5));
+            console.log("empData --->>", empData);
+          });
+
+        populate();
+        render();
+      }
+
+      function populate() {
+        const s = document.getElementById("empFilter");
+        s.innerHTML = "";
+        Object.entries(empData)
+          .sort((a, b) => a[1].name.localeCompare(b[1].name))
+          .forEach(([id, e], i) => {
+            const o = document.createElement("option");
+            o.value = id;
+            o.textContent = e.name;
+            if (i === 0) o.selected = true;
+            s.appendChild(o);
+          });
+      }
+
+      function render() {
+        const id = document.getElementById("empFilter").value;
+        if (!id) return;
+
+        const emp = empData[id];
+        const dates = Object.keys(emp.logs);
+
+        const [year, month] = dates[0].split("/").map(Number);
+        const monthIndex = month - 1;
+        const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+
+        let present = 0,
+          totalOT = 0;
+        const map = {};
+
+        dates.forEach((d) => {
+          const times = emp.logs[d].sort();
+          const inT = times[0];
+          const outT = times[times.length - 1];
+          const officeIn = getOfficeIn(id);
+          const ot = toM(outT) - OFFICE_OUT + (officeIn - toM(inT));
+          totalOT += ot;
+          present++;
+
+          const day = Number(d.split("/")[2]);
+          map[day] = { inT, outT, ot };
+        });
+
+        const absent = daysInMonth - present;
+
+        document.getElementById("summary").innerHTML = `
+    <table>
+      <tr>
+        <th>EMPLOYEE</th><th>PRESENT</th><th>ABSENT</th>
+        <th>OT (MIN)</th><th>OT (HRS)</th><th>OT PRESENT</th>
+      </tr>
+      <tr>
+        <td>${emp.name}</td>
+        <td>${present}</td>
+        <td>${absent}</td>
+        <td>${totalOT}</td>
+        <td>${(totalOT / 60).toFixed(2)}</td>
+        <td>${(totalOT / 540).toFixed(2)}</td>
+      </tr>
+    </table>
+  `;
+
+        const cal = document.getElementById("calendar");
+        cal.innerHTML = "";
+
+        for (let d = 1; d <= daysInMonth; d++) {
+          const rec = map[d];
+          const dateObj = new Date(year, monthIndex, d);
+          const dow = ["SN", "MO", "TU", "WE", "TH", "FR", "ST"][
+            dateObj.getDay()
+          ];
+
+          let cls = "absent";
+          if (rec) cls = rec.ot < 0 ? "warning" : "present";
+
+          const div = document.createElement("div");
+          div.className = "day " + cls;
+          div.innerHTML = `
+      <div class="dow">${dow}</div>
+      <div class="date">${d}</div>
+      ${
+        rec
+          ? `
+        <div class="row">
+          <div class="cell"><span class="lbl">IN</span> ${rec.inT}</div>
+          <div class="cell"><span class="lbl">OUT</span> ${rec.outT}</div>
+        </div>
+        <div class="ot">OT: ${rec.ot} min</div>
+      `
+          : `<div class="ot">ABSENT</div>`
+      }
+    `;
+          cal.appendChild(div);
+        }
+      }
+
+      function toM(t) {
+        const [h, m] = t.split(":").map(Number);
+        return h * 60 + m;
+      }
+    </script>
+  </body>
+</html>
