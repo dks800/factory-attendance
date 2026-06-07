@@ -1,20 +1,20 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
     <title>Attendance Calendar Analyzer</title>
+
     <style>
       :root {
-        --green-dark: #166534;
-        --green-light: #dcfce7;
-        --red-dark: #7f1d1d;
         --red-light: #fee2e2;
-        --yellow-dark: #92400e;
-        --yellow-light: #fef3c7;
-        --blue-dark: #1e3a8a;
+        --red-dark: #7f1d1d;
       }
+
       body {
-        font-family: Segoe UI, Arial, sans-serif;
+        font-family:
+          Segoe UI,
+          Arial,
+          sans-serif;
         background: linear-gradient(135deg, #e0f2fe, #f8fafc);
         margin: 0;
         padding: 20px;
@@ -31,6 +31,16 @@
         margin-bottom: 20px;
         flex-wrap: wrap;
       }
+      .present {
+        background: #dcfce7;
+        color: #166534;
+      }
+
+      .warning {
+        background: #fef3c7;
+        color: #92400e;
+      }
+
       input,
       select,
       button {
@@ -38,11 +48,16 @@
         border-radius: 8px;
         border: 1px solid #cbd5f5;
         font-size: 14px;
+        cursor: pointer;
       }
       button {
-        background: var(--blue-dark);
         color: #fff;
-        cursor: pointer;
+      }
+      .analyze {
+        background: #1e3a8a;
+      }
+      .export {
+        background: rgb(49, 143, 49);
       }
 
       .summary {
@@ -53,6 +68,7 @@
         margin-bottom: 25px;
         overflow-x: auto;
       }
+
       table {
         width: 100%;
         border-collapse: collapse;
@@ -77,21 +93,12 @@
       .day {
         border-radius: 16px;
         padding: 12px;
-        cursor: pointer;
         position: relative;
       }
 
-      .present {
-        background: var(--green-light);
-        color: var(--green-dark);
-      }
       .absent {
         background: var(--red-light);
         color: var(--red-dark);
-      }
-      .warning {
-        background: var(--yellow-light);
-        color: var(--yellow-dark);
       }
 
       .dow {
@@ -113,12 +120,14 @@
         gap: 6px;
         margin-top: 6px;
       }
+
       .cell {
         border: 1px solid currentColor;
         border-radius: 8px;
         padding: 4px 6px;
         font-size: 12px;
       }
+
       .lbl {
         font-weight: 700;
       }
@@ -126,27 +135,114 @@
         margin-top: 8px;
         font-size: 13px;
         font-weight: 700;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .hd-indicator {
+        color: #f59e0b;
+        font-size: 14px;
+        margin-right: 6px;
+      }
+      .modal {
+        display: none;
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: rgba(0, 0, 0, 0.4);
+        justify-content: center;
+        align-items: center;
+        z-index: 1000;
+      }
+
+      .modal-content {
+        background: #fff;
+        padding: 20px;
+        border-radius: 12px;
+        width: 320px;
+        max-height: 80vh;
+        overflow: auto;
+      }
+
+      .emp-list {
+        margin: 15px 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .modal-actions {
+        display: flex;
+        justify-content: space-between;
+      }
+
+      .modal-actions .cancel {
+        background: #c3cbdb;
+        color: #000;
+      }
+      #reportContainer {
+        background: #fff;
+        margin: 10px;
+      }
+      .page-break {
+        page-break-before: always;
+      }
+      .row {
+        page-break-inside: avoid;
+      }
+
+      table,
+      tr,
+      td {
+        page-break-inside: avoid;
+        padding: 4px;
+        font-size: 14px;
       }
     </style>
   </head>
+
   <body>
     <h1>Attendance Calendar</h1>
 
     <div class="controls">
       <input type="file" id="fileInput" />
       <select id="empFilter" onchange="render()"></select>
-      <button onclick="analyze()">Analyze</button>
+      <button class="btn analyze" onclick="analyze()">Analyze</button>
+      <button class="btn export" onclick="openExportModal()">Export</button>
     </div>
 
     <div id="summary" class="summary"></div>
     <div id="calendar" class="calendar"></div>
+    <div id="exportModal" class="modal">
+      <div class="modal-content">
+        <h3>Select Employees</h3>
+        <label>
+          <input type="checkbox" onclick="toggleAll(this)" />
+          Select All
+        </label>
+        <div id="empCheckboxList" class="emp-list"></div>
+
+        <div class="modal-actions">
+          <button class="export" onclick="exportSelectedReport()">
+            Export PDF
+          </button>
+          <button class="cancel" onclick="closeExportModal()">Cancel</button>
+        </div>
+      </div>
+    </div>
 
     <script>
-      const OFFICE_IN = 8 * 60;
+      const OFFICE_OUT = 18 * 60;
+
       function getOfficeIn(empId) {
         return empId === "000000005" ? 8 * 60 + 30 : 8 * 60;
       }
-      const OFFICE_OUT = 18 * 60;
+      function classifySinglePunch(timeMin) {
+        return timeMin < 14 * 60 ? "IN_ONLY" : "OUT_ONLY";
+      }
+
       let empData = {};
 
       function analyze() {
@@ -159,23 +255,46 @@
 
       function process(raw) {
         empData = {};
+
         raw
           .trim()
           .split(/\n+/)
           .forEach((l) => {
             const p = l.trim().split(/\s+/);
+
             if (p.length < 8) return;
 
-            const empId = p[2];
-            const name = (p[3] + (isNaN(p[4]) ? " " + p[4] : "")).toUpperCase();
-            const date = p[p.length - 2]; // YYYY/MM/DD
-            const time = p[p.length - 1]; // HH:MM:SS
+            // Skip header rows
+            if (!/^\d+$/.test(p[2])) return;
 
-            if (!empData[empId]) empData[empId] = { name, logs: {} };
-            if (!empData[empId].logs[date]) empData[empId].logs[date] = [];
-            empData[empId].logs[date].push(time.substring(0, 5));
-            console.log("empData --->>", empData);
+            const empId = p[2];
+
+            const date = p[p.length - 2];
+            const time = p[p.length - 1].substring(0, 5);
+
+            const name = p
+              .slice(3, p.length - 4)
+              .join(" ")
+              .toUpperCase();
+
+            if (!empData[empId]) {
+              empData[empId] = {
+                name,
+                logs: {},
+              };
+            }
+
+            if (!empData[empId].logs[date]) {
+              empData[empId].logs[date] = [];
+            }
+
+            empData[empId].logs[date].push(time);
           });
+
+        if (Object.keys(empData).length === 0) {
+          alert("No valid attendance records found");
+          return;
+        }
 
         populate();
         render();
@@ -194,6 +313,30 @@
             s.appendChild(o);
           });
       }
+      // function isHalfDay(inMin, outMin, punchCount = 2) {
+      //   if (punchCount < 2) return false;
+
+      //   const morning = inMin <= 9 * 60 && outMin <= 14 * 60;
+      //   const afternoon = inMin >= 12 * 60 && outMin >= 17 * 60;
+
+      //   return morning || afternoon;
+      // }
+
+      function isHalfDay(inMin, outMin, punchCount = 2) {
+        if (punchCount < 2) return false;
+
+        const workedMinutes = outMin - inMin;
+
+        // Less than 5 hours => Half Day
+        if (workedMinutes < 300) {
+          return true;
+        }
+
+        const morning = inMin <= 9 * 60 && outMin <= 14 * 60;
+        const afternoon = inMin >= 12 * 60 && outMin >= 17 * 60;
+
+        return morning || afternoon;
+      }
 
       function render() {
         const id = document.getElementById("empFilter").value;
@@ -211,36 +354,136 @@
         const map = {};
 
         dates.forEach((d) => {
-          const times = emp.logs[d].sort();
+          const times = [...emp.logs[d]].sort((a, b) => toM(a) - toM(b));
+          const officeIn = getOfficeIn(id);
+
           const inT = times[0];
           const outT = times[times.length - 1];
-          const officeIn = getOfficeIn(id);
-          const ot = toM(outT) - OFFICE_OUT + (officeIn - toM(inT));
+          const inMin = toM(inT);
+          const outMin = toM(outT);
+
+          let dayValue = 1;
+          let isHD = false;
+          let ot = 0;
+          let incomplete = false;
+
+          if (times.length === 1) {
+            incomplete = true;
+
+            const officeIn = getOfficeIn(id);
+            const type = classifySinglePunch(inMin);
+
+            if (type === "IN_ONLY") {
+              if (inMin < officeIn) {
+                ot += officeIn - inMin;
+              }
+              if (inMin > officeIn) {
+                ot -= inMin - officeIn;
+              }
+
+              map[Number(d.split("/")[2])] = {
+                inT,
+                outT: "-",
+                ot,
+                isHD: false,
+                incomplete,
+              };
+
+              totalOT += ot;
+              present += 1;
+
+              return;
+            }
+
+            if (inMin < OFFICE_OUT) {
+              ot -= OFFICE_OUT - inMin;
+            } else {
+              ot += inMin - OFFICE_OUT;
+            }
+
+            map[Number(d.split("/")[2])] = {
+              inT: "-",
+              outT: inT,
+              ot,
+              isHD: false,
+              incomplete,
+            };
+
+            totalOT += ot;
+            present += 1;
+
+            return;
+          }
+
+          if (isHalfDay(inMin, outMin, times.length)) {
+            dayValue = 0.5;
+            isHD = true;
+
+            // Early IN credit
+            // Only reward extra time
+            if (inMin < officeIn) {
+              ot += officeIn - inMin;
+            }
+
+            if (outMin > OFFICE_OUT) {
+              ot += outMin - OFFICE_OUT;
+            }
+          } else {
+            // Early IN
+            if (inMin < officeIn) {
+              ot += officeIn - inMin;
+            }
+
+            // Late IN
+            if (inMin > officeIn) {
+              ot -= inMin - officeIn;
+            }
+
+            // Early OUT
+            if (outMin < OFFICE_OUT) {
+              ot -= OFFICE_OUT - outMin;
+            }
+
+            // Late OUT
+            if (outMin > OFFICE_OUT) {
+              ot += outMin - OFFICE_OUT;
+            }
+          }
+
           totalOT += ot;
-          present++;
+          present += dayValue;
 
           const day = Number(d.split("/")[2]);
-          map[day] = { inT, outT, ot };
+          map[day] = { inT, outT, ot, isHD };
         });
 
         const absent = daysInMonth - present;
 
+        const monthName = new Date(year, monthIndex).toLocaleString("default", {
+          month: "long",
+        });
+
         document.getElementById("summary").innerHTML = `
-    <table>
-      <tr>
-        <th>EMPLOYEE</th><th>PRESENT</th><th>ABSENT</th>
-        <th>OT (MIN)</th><th>OT (HRS)</th><th>OT PRESENT</th>
-      </tr>
-      <tr>
-        <td>${emp.name}</td>
-        <td>${present}</td>
-        <td>${absent}</td>
-        <td>${totalOT}</td>
-        <td>${(totalOT / 60).toFixed(2)}</td>
-        <td>${(totalOT / 540).toFixed(2)}</td>
-      </tr>
-    </table>
-  `;
+  <table>
+    <tr>
+      <th>EMPLOYEE</th>
+      <th>MONTH</th>
+      <th>PRESENT</th>
+      <th>ABSENT</th>
+      <th>OT (MIN)</th>
+      <th>OT (HRS)</th>
+      <th>OT PRESENT</th>
+    </tr>
+    <tr>
+      <td>${emp.name}</td>
+      <td>${monthName}</td>
+      <td>${present.toFixed(1)}</td>
+      <td>${absent.toFixed(1)}</td>
+      <td>${totalOT}</td>
+      <td>${(totalOT / 60).toFixed(2)}</td>
+      <td>${(totalOT / 540).toFixed(2)}</td>
+    </tr>
+  </table>`;
 
         const cal = document.getElementById("calendar");
         cal.innerHTML = "";
@@ -248,15 +491,24 @@
         for (let d = 1; d <= daysInMonth; d++) {
           const rec = map[d];
           const dateObj = new Date(year, monthIndex, d);
-          const dow = ["SN", "MO", "TU", "WE", "TH", "FR", "ST"][
+          const dow = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"][
             dateObj.getDay()
           ];
-
-          let cls = "absent";
-          if (rec) cls = rec.ot < 0 ? "warning" : "present";
-
           const div = document.createElement("div");
+          let cls = "absent";
+
+          if (rec) {
+            if (rec.isHD) {
+              cls = "warning"; // half-day
+            } else if (rec.ot < 0) {
+              cls = "warning"; // negative OT
+            } else {
+              cls = "present"; // good day
+            }
+          }
+
           div.className = "day " + cls;
+
           div.innerHTML = `
       <div class="dow">${dow}</div>
       <div class="date">${d}</div>
@@ -267,11 +519,13 @@
           <div class="cell"><span class="lbl">IN</span> ${rec.inT}</div>
           <div class="cell"><span class="lbl">OUT</span> ${rec.outT}</div>
         </div>
-        <div class="ot">OT: ${rec.ot} min</div>
-      `
+        <div class="ot">OT: ${rec.ot} min
+          ${rec.isHD ? '| HD <span class="hd-indicator">◆</span>' : ""}</div>
+          `
           : `<div class="ot">ABSENT</div>`
       }
     `;
+
           cal.appendChild(div);
         }
       }
@@ -280,6 +534,247 @@
         const [h, m] = t.split(":").map(Number);
         return h * 60 + m;
       }
+
+      function buildEmployeeReportHTML(selectedIds) {
+        if (!selectedIds.length) {
+          alert("Select employee(s)");
+          return null;
+        }
+
+        const firstEmp = empData[selectedIds[0]];
+        const dates = Object.keys(firstEmp.logs);
+        if (!dates.length) {
+          alert("No attendance records found");
+          return null;
+        }
+        const [year, month] = dates[0].split("/").map(Number);
+        const daysInMonth = new Date(year, month, 0).getDate();
+
+        let html = `
+    <h2 style="text-align:center">
+      Attendance Report (${new Date(year, month - 1).toLocaleString("default", { month: "long" })} ${year})
+    </h2>
+
+    <table border="1" cellspacing="0" cellpadding="6"
+      style="width:100%;border-collapse:collapse;text-align:center;font-size:12px">
+
+      <tr>
+        <th>Date</th>
+  `;
+
+        // Header (employee names)
+        selectedIds.forEach((id) => {
+          html += `<th colspan="3">${empData[id].name}</th>`;
+        });
+
+        html += `</tr><tr><th></th>`;
+
+        selectedIds.forEach(() => {
+          html += `<th>IN</th><th>OUT</th><th>OT</th>`;
+        });
+
+        html += `</tr>`;
+
+        // ✅ Totals
+        let totalPresent = {};
+        let totalAbsent = {};
+        let totalOT = {};
+
+        selectedIds.forEach((id) => {
+          totalPresent[id] = 0;
+          totalAbsent[id] = 0;
+          totalOT[id] = 0;
+        });
+
+        // ✅ Day rows
+        for (let d = 1; d <= daysInMonth; d++) {
+          html += `<tr><td>${d}</td>`;
+
+          selectedIds.forEach((id) => {
+            const emp = empData[id];
+
+            const dateKey = `${year}/${String(month).padStart(2, "0")}/${String(d).padStart(2, "0")}`;
+            const logs = emp.logs[dateKey];
+
+            // ❌ ABSENT
+            if (!logs) {
+              totalAbsent[id] += 1;
+              html += `<td>-</td><td>-</td><td>0</td>`;
+              return;
+            }
+
+            const times = [...logs].sort((a, b) => toM(a) - toM(b));
+            const inT = times[0];
+            const outT = times[times.length - 1];
+
+            const inMin = toM(inT);
+            const outMin = toM(outT);
+            if (times.length === 1) {
+              const officeIn = getOfficeIn(id);
+              let ot = 0;
+
+              const singleMin = toM(inT);
+
+              if (classifySinglePunch(singleMin) === "IN_ONLY") {
+                totalPresent[id] += 1;
+
+                if (singleMin > officeIn) {
+                  ot -= singleMin - officeIn;
+                }
+
+                totalOT[id] += ot;
+
+                html += `
+      <td>${inT}</td>
+      <td>-</td>
+      <td>${ot}</td>
+    `;
+
+                return;
+              }
+
+              totalPresent[id] += 1;
+
+              if (singleMin < OFFICE_OUT) {
+                ot -= OFFICE_OUT - singleMin;
+              } else {
+                ot += singleMin - OFFICE_OUT;
+              }
+
+              totalOT[id] += ot;
+
+              html += `
+    <td>-</td>
+    <td>${inT}</td>
+    <td>${ot}</td>
+  `;
+
+              return;
+            }
+
+            const officeIn = getOfficeIn(id);
+
+            let ot = 0;
+            let isHD = false;
+
+            // ✅ HALF DAY
+            if (isHalfDay(inMin, outMin, times.length)) {
+              isHD = true;
+
+              totalPresent[id] += 0.5;
+              totalAbsent[id] += 0.5;
+
+              // ONLY OT after 6 PM
+              if (outMin > OFFICE_OUT) {
+                ot += outMin - OFFICE_OUT;
+              }
+            } else {
+              // ✅ FULL DAY
+              totalPresent[id] += 1;
+
+              if (inMin < officeIn) ot += officeIn - inMin;
+              if (inMin > officeIn) ot -= inMin - officeIn;
+              if (outMin < OFFICE_OUT) ot -= OFFICE_OUT - outMin;
+              if (outMin > OFFICE_OUT) ot += outMin - OFFICE_OUT;
+            }
+
+            totalOT[id] += ot;
+
+            html += `
+        <td>${inT}</td>
+        <td>${outT}</td>
+        <td>${ot}${isHD ? " | HD" : ""}</td>
+      `;
+          });
+
+          html += `</tr>`;
+        }
+
+        // ✅ SUMMARY ROW (per employee column)
+        html += `
+    <tr style="font-weight:bold;background:#f1f5f9;border-top:2px solid #000">
+      <td>SUMMARY</td>
+      ${selectedIds
+        .map(
+          (id) => `
+        <td colspan="3" style="text-align:left;font-size:12px;line-height:1.5">
+          P: ${totalPresent[id].toFixed(1)} | A: ${totalAbsent[id].toFixed(1)}<br>
+          OT-H: ${(totalOT[id] / 60).toFixed(2)} | 
+          OT-P: ${(totalOT[id] / 60 / 10).toFixed(2)}
+        </td>
+      `,
+        )
+        .join("")}
+    </tr>
+  `;
+
+        html += `</table>`;
+
+        return html;
+      }
+      function toggleAll(source) {
+        document
+          .querySelectorAll("#empCheckboxList input")
+          .forEach((cb) => (cb.checked = source.checked));
+      }
+
+      function exportSelectedReport() {
+        const checked = Array.from(
+          document.querySelectorAll("#empCheckboxList input:checked"),
+        ).map((i) => i.value);
+
+        if (!checked.length) {
+          alert("Select at least one employee");
+          return;
+        }
+
+        const content = buildEmployeeReportHTML(checked);
+        if (!content) return;
+
+        const container = document.createElement("div");
+        container.id = "reportContainer";
+        container.innerHTML = content;
+
+        html2pdf()
+          .from(container)
+          .set({
+            margin: 0.2,
+            filename: "employee-report.pdf",
+            html2canvas: { scale: 2 },
+            jsPDF: {
+              orientation: checked.length > 5 ? "landscape" : "portrait",
+            },
+          })
+          .save();
+
+        closeExportModal();
+      }
+
+      function openExportModal() {
+        if (Object.entries(empData).length === 0) return alert("Upload File");
+        const modal = document.getElementById("exportModal");
+        const list = document.getElementById("empCheckboxList");
+
+        list.innerHTML = "";
+
+        Object.entries(empData)
+          .sort((a, b) => a[1].name.localeCompare(b[1].name))
+          .forEach(([id, e]) => {
+            const label = document.createElement("label");
+            label.innerHTML = `
+        <input type="checkbox" value="${id}" />
+        ${e.name}
+      `;
+            list.appendChild(label);
+          });
+
+        modal.style.display = "flex";
+      }
+
+      function closeExportModal() {
+        document.getElementById("exportModal").style.display = "none";
+      }
     </script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
   </body>
 </html>
